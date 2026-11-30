@@ -6,6 +6,7 @@ export type PrescriptionDraft = {
   medications: DraftMedication[];
   notes: string;
   changed: boolean;
+  localOnly?: boolean;
 };
 
 const drafts = new Map<string, PrescriptionDraft>();

@@ -23,7 +23,7 @@ type Props = {
   busy: boolean;
   finalizationError: string;
   finalizationUncertain: boolean;
-  syncStatus: "loading" | "saved" | "dirty" | "saving" | "error" | "conflict";
+  syncStatus: "loading" | "saved" | "dirty" | "saving" | "error" | "conflict" | "local";
   syncMessage: string;
   canReview: boolean;
   canDiscard: boolean;
@@ -179,6 +179,8 @@ export function PrescriptionForm({
         {syncStatus === "saved" &&
           (syncMessage || "Rascunho salvo no servidor.")}
         {syncStatus === "dirty" && "Alterações aguardando salvamento."}
+        {syncStatus === "local" &&
+          "Rascunho salvo nesta sessão. Não foi gravado no servidor e será perdido ao sair ou recarregar a página."}
         {syncStatus === "error" &&
           (syncMessage || "Falha ao salvar. O conteúdo continua em memória.")}
         {syncStatus === "conflict" &&
