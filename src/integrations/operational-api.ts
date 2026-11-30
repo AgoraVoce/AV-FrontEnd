@@ -292,8 +292,13 @@ export const operations = {
         "O rascunho retornou um formato inesperado.",
       );
     const raw = value.draft === null ? null : parseDraft(value.draft);
-    // An empty draft may carry Express's weak response ETag, not a draft version.
-    return { entryId: id, draft: raw, etag: raw ? `"draft-v${raw.version}"` : null };
+    // Express can attach a weak HTTP ETag even when draft is null.
+    // Only a real draft version is a valid clinical precondition.
+    return {
+      entryId: id,
+      draft: raw,
+      etag: raw ? `"draft-v${raw.version}"` : null,
+    };
   },
   savePrescriptionDraft: async (
     id: string,
@@ -327,7 +332,11 @@ export const operations = {
         "O salvamento foi enviado, mas a resposta não pôde ser confirmada.",
       );
     const saved = parseDraft(value.draft);
-    return { entryId: id, draft: saved, etag: `"draft-v${saved.version}"` };
+    return {
+      entryId: id,
+      draft: saved,
+      etag: `"draft-v${saved.version}"`,
+    };
   },
   deletePrescriptionDraft: async (
     id: string,
