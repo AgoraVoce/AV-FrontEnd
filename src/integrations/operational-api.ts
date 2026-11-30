@@ -178,7 +178,9 @@ function parseDraft(rawValue: unknown): PrescriptionDraftPayload {
     raw.description.length > 5000 ||
     !Array.isArray(raw.medications) ||
     raw.medications.length > 50 ||
-    !Number.isInteger(raw.version) ||
+    typeof raw.version !== "number" ||
+    !Number.isSafeInteger(raw.version) ||
+    raw.version < 1 ||
     typeof raw.createdAt !== "string" ||
     typeof raw.updatedAt !== "string" ||
     !(raw.notes === null || typeof raw.notes === "string")
@@ -290,7 +292,13 @@ export const operations = {
         "O rascunho retornou um formato inesperado.",
       );
     const raw = value.draft === null ? null : parseDraft(value.draft);
-    return { entryId: id, draft: raw, etag: response.etag };
+    // Express can attach a weak HTTP ETag even when draft is null.
+    // Only a real draft version is a valid clinical precondition.
+    return {
+      entryId: id,
+      draft: raw,
+      etag: raw ? `"draft-v${raw.version}"` : null,
+    };
   },
   savePrescriptionDraft: async (
     id: string,
@@ -323,7 +331,12 @@ export const operations = {
         "BAD_RESPONSE",
         "O salvamento foi enviado, mas a resposta não pôde ser confirmada.",
       );
-    return { entryId: id, draft: parseDraft(value.draft), etag: response.etag };
+    const saved = parseDraft(value.draft);
+    return {
+      entryId: id,
+      draft: saved,
+      etag: `"draft-v${saved.version}"`,
+    };
   },
   deletePrescriptionDraft: async (
     id: string,

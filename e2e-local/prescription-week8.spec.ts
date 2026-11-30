@@ -124,7 +124,10 @@ async function login(
         await waitForDraftRead;
         await route.fulfill({
           status: 200,
-          headers: serverDraft ? { ETag: `"draft-v${draftVersion}"` } : {},
+          // Express generates a weak representation ETag for a null draft.
+          headers: serverDraft
+            ? { ETag: `"draft-v${draftVersion}"` }
+            : { ETag: 'W/"39-empty-response"' },
           json: {
             entryId,
             draft: serverDraft
@@ -142,7 +145,8 @@ async function login(
       if (method === "PUT") {
         if (
           (serverDraft && headers["if-match"] !== `"draft-v${draftVersion}"`) ||
-          (!serverDraft && headers["if-none-match"] !== "*")
+          (!serverDraft &&
+            (headers["if-none-match"] !== "*" || Boolean(headers["if-match"])))
         ) {
           await route.fulfill({
             status: 412,
@@ -1705,6 +1709,7 @@ test("permite revisar e finalizar conduta local quando o autosave retorna 400", 
   let completionCount = 0;
   await page.route(`**/api/v1/entries/${entryId}/complete`, async (route) => {
     completionCount += 1;
+    expect(route.request().headers()["if-match"]).toBeUndefined();
     expect(route.request().postDataJSON()).toEqual({
       prescription: { description, medications: [], notes: "Orientação sintética." },
     });
