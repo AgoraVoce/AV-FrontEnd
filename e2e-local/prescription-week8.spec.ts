@@ -124,7 +124,9 @@ async function login(
         await waitForDraftRead;
         await route.fulfill({
           status: 200,
-          headers: serverDraft ? { ETag: `"draft-v${draftVersion}"` } : {},
+          headers: serverDraft
+            ? { ETag: `"draft-v${draftVersion}"` }
+            : { ETag: 'W/"empty-response-hash"' },
           json: {
             entryId,
             draft: serverDraft
@@ -140,6 +142,10 @@ async function login(
         return;
       }
       if (method === "PUT") {
+        if (!serverDraft) {
+          expect(headers["if-match"]).toBeUndefined();
+          expect(headers["if-none-match"]).toBe("*");
+        }
         if (
           (serverDraft && headers["if-match"] !== `"draft-v${draftVersion}"`) ||
           (!serverDraft && headers["if-none-match"] !== "*")
