@@ -57,7 +57,7 @@ export function ShiftsPage({ own = false }: { own?: boolean }) {
   const [doctorFilter, setDoctorFilter] = useState(""),
     [roomFilter, setRoomFilter] = useState(""),
     [specialtyFilter, setSpecialtyFilter] = useState(""),
-    [view, setView] = useState("week"),
+    [view, setView] = useState(own ? "list" : "week"),
     [week, setWeek] = useState(today());
   const [editing, setEditing] = useState<Shift | "new" | null>(null),
     [doctorId, setDoctorId] = useState(""),
@@ -261,12 +261,19 @@ export function ShiftsPage({ own = false }: { own?: boolean }) {
             </label>
           )}
         </div>
-        <ResourceState {...refs} retry={refs.reload} />
+        {!own && <ResourceState {...refs} retry={refs.reload} />}
         <ResourceState
           {...resource}
           retry={resource.reload}
-          empty={!visible.length}
+          empty={!own && !visible.length}
         />
+        {own && !resource.loading && !resource.error && !visible.length && (
+          <p className="local-note" role="status">
+            {view === "week"
+              ? "Você não possui plantões nesta semana."
+              : "Você ainda não possui plantões cadastrados."}
+          </p>
+        )}
         {!resource.loading &&
           !resource.error &&
           (view === "list" ? (
