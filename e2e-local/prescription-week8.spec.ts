@@ -143,6 +143,10 @@ async function login(
         return;
       }
       if (method === "PUT") {
+        if (!serverDraft) {
+          expect(headers["if-match"]).toBeUndefined();
+          expect(headers["if-none-match"]).toBe("*");
+        }
         if (
           (serverDraft && headers["if-match"] !== `"draft-v${draftVersion}"`) ||
           (!serverDraft &&
