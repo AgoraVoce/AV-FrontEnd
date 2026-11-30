@@ -1681,6 +1681,44 @@ async function openHistoryDocumentLink(page: Page) {
   await page.getByRole("link", { name: "Ver prescrição" }).click();
 }
 
+test("permite revisar e finalizar conduta local quando o autosave retorna 400", async ({ page }) => {
+  await openCurrentAppointment(page);
+  let saves = 0;
+  await page.route(`**/api/v1/entries/${entryId}/prescription-draft`, async (route) => {
+    if (route.request().method() !== "PUT") {
+      await route.fallback();
+      return;
+    }
+    saves += 1;
+    await route.fulfill({
+      status: 400,
+      json: { error: { code: "VALIDATION_ERROR", message: "Invalid fields" } },
+    });
+  });
+  const description = "Conduta clínica sintética sem medicamentos.";
+  await page.getByLabel(/Descrição \/ conduta clínica/).fill(description);
+  await expect(page.getByText(/Rascunho salvo nesta sessão/)).toBeVisible();
+  await page.getByLabel("Orientações adicionais").fill("Orientação sintética.");
+  await page.getByRole("button", { name: "Revisar antes de finalizar" }).click();
+  await expect(page.getByText("Pré-visualização — conteúdo não salvo")).toBeVisible();
+  const confirmed = entry("completed", persistedPrescription(description));
+  let completionCount = 0;
+  await page.route(`**/api/v1/entries/${entryId}/complete`, async (route) => {
+    completionCount += 1;
+    expect(route.request().postDataJSON()).toEqual({
+      prescription: { description, medications: [], notes: "Orientação sintética." },
+    });
+    await route.fulfill({ status: 200, json: confirmed });
+  });
+  await page.route(`**/api/v1/entries/${entryId}`, (route) =>
+    route.fulfill({ json: confirmed }),
+  );
+  await page.getByRole("button", { name: "Confirmar finalização" }).dblclick();
+  await expect(page).toHaveURL(`/medico/prescricoes/${entryId}`);
+  expect(saves).toBe(1);
+  expect(completionCount).toBe(1);
+});
+
 test("finaliza sem medicamentos, mantém texto literal e abre impressão, PDF e e-mail indisponível", async ({
   page,
 }) => {

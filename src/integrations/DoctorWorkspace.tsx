@@ -109,7 +109,7 @@ export function DoctorWorkspace({
   const [navigationTarget, setNavigationTarget] = useState<string | null>(null);
   const [draftSync, setDraftSync] = useState<{
     key: string;
-    status: "loading" | "saved" | "dirty" | "saving" | "error" | "conflict";
+    status: "loading" | "saved" | "dirty" | "saving" | "error" | "conflict" | "local";
     message: string;
   }>({ key: "", status: "loading", message: "" });
   const continueEditingRef = useRef<HTMLButtonElement>(null);
@@ -445,7 +445,7 @@ export function DoctorWorkspace({
           }
           draftSyncRef.current.etag = localEtag;
           setDraftState({ key, value: local });
-          setDraftSync({ key, status: "dirty", message: "" });
+          setDraftSync({ key, status: local.localOnly ? "local" : "dirty", message: "" });
           return;
         }
         if (currentRevision === 0) {
@@ -483,7 +483,7 @@ export function DoctorWorkspace({
       return;
     if (
       draftSync.key !== draftKey ||
-      ["loading", "saving", "conflict", "error"].includes(draftSync.status)
+      ["loading", "saving", "conflict", "error", "local"].includes(draftSync.status)
     )
       return;
     const timer = window.setTimeout(() => {
@@ -530,6 +530,14 @@ export function DoctorWorkspace({
               message:
                 "O rascunho foi alterado em outra sessão. Compare a versão do servidor antes de salvar novamente.",
             });
+          } else if (cause instanceof ApiError && cause.status === 400) {
+            // A rejected PUT did not save the draft. Keep the latest local edit,
+            // without treating it as persisted or bypassing version conflicts.
+            const latest = getPrescriptionDraft(actorId, id);
+            const local = { ...latest, changed: true, localOnly: true };
+            setPrescriptionDraft(actorId, id, local);
+            setDraftState({ key: draftKey, value: local });
+            setDraftSync({ key: draftKey, status: "local", message: "" });
           } else if (
             cause instanceof ApiError &&
             (cause.code === "TIMEOUT" || cause.code === "NETWORK_ERROR")
@@ -672,7 +680,7 @@ export function DoctorWorkspace({
     if (draftSyncRef.current.key === key) draftSyncRef.current.revision += 1;
     setPrescriptionDraft(userId, active.id, next);
     setDraftState({ key, value: next });
-    setDraftSync({ key, status: "dirty", message: "" });
+    setDraftSync({ key, status: next.localOnly && draftSync.status !== "conflict" ? "local" : "dirty", message: "" });
     setFormErrorsState({ key, errors: {} });
     setReviewedDraftKey("");
     setFinalizationState({ key, message: "", uncertain: false });
@@ -976,8 +984,8 @@ export function DoctorWorkspace({
     if (!review) {
       if (
         draftSync.key !== draftKey ||
-        draftSync.status !== "saved" ||
-        draft.changed
+        (draftSync.status !== "local" &&
+          (draftSync.status !== "saved" || draft.changed))
       )
         return;
       setFormErrorsState({ key: draftKey, errors: {} });
@@ -995,7 +1003,7 @@ export function DoctorWorkspace({
       const result = await operations.complete(
         id,
         prescription,
-        draftSyncRef.current.etag,
+        getPrescriptionDraftEtag(actorId, id),
       );
       try {
         const current = await operations.entry(id);
@@ -1581,8 +1589,8 @@ export function DoctorWorkspace({
                         }
                         canReview={
                           draftSync.key === draftKey &&
-                          draftSync.status === "saved" &&
-                          !draft.changed
+                          (draftSync.status === "local" ||
+                            (draftSync.status === "saved" && !draft.changed))
                         }
                         canDiscard={Boolean(
                           userId &&
