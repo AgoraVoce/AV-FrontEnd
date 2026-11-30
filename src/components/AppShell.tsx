@@ -198,6 +198,7 @@ export function AppShell({
 
           <div
             className="header-user"
+            role="group"
             aria-label={
               state.status === "authenticated"
                 ? "Usuário autenticado"

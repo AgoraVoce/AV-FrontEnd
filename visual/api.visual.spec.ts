@@ -6,6 +6,8 @@ import {
   entryId,
   patientId,
   type VisualRole,
+  type VisualEmailState,
+  type VisualReportsState,
 } from "./fixtures";
 
 // Live-mode routes and meaningful screen states. No real patient, credentials,
@@ -23,7 +25,18 @@ type Screen = {
     | "prescribing"
     | "review"
     | "completed"
-    | "new-employee";
+    | "new-employee"
+    | "email-confirmation"
+    | "email-no-email"
+    | "email-unavailable"
+    | "email-queued"
+    | "email-processing"
+    | "email-accepted"
+    | "email-failed"
+    | "reports-data"
+    | "reports-empty"
+    | "reports-loading"
+    | "reports-error";
 };
 
 const screens: Screen[] = [
@@ -117,6 +130,17 @@ const screens: Screen[] = [
   { id: "admin-plantoes", path: "/admin/plantoes", role: "ADMIN" },
   { id: "admin-fila-indisponivel", path: "/admin/fila", role: "ADMIN" },
   { id: "admin-relatorios", path: "/admin/relatorios", role: "ADMIN" },
+  { id: "relatorios-dados", path: "/admin/relatorios", role: "ADMIN", state: "reports-data" },
+  { id: "relatorios-vazio", path: "/admin/relatorios", role: "ADMIN", state: "reports-empty" },
+  { id: "relatorios-carregando", path: "/admin/relatorios", role: "ADMIN", state: "reports-loading" },
+  { id: "relatorios-erro", path: "/admin/relatorios", role: "ADMIN", state: "reports-error" },
+  { id: "prescricao-email-confirmacao", path: "/medico", role: "MEDICO", state: "email-confirmation" },
+  { id: "prescricao-email-sem-email", path: "/medico", role: "MEDICO", state: "email-no-email" },
+  { id: "prescricao-email-indisponivel", path: "/medico", role: "MEDICO", state: "email-unavailable" },
+  { id: "prescricao-email-na-fila", path: "/medico", role: "MEDICO", state: "email-queued" },
+  { id: "prescricao-email-processando", path: "/medico", role: "MEDICO", state: "email-processing" },
+  { id: "prescricao-email-aceito", path: "/medico", role: "MEDICO", state: "email-accepted" },
+  { id: "prescricao-email-falhou", path: "/medico", role: "MEDICO", state: "email-failed" },
 ];
 
 const startByRole: Record<VisualRole, string> = {
@@ -146,6 +170,20 @@ async function navigateTo(page: Page, route: string) {
 
 async function prepareState(page: Page, screen: Screen) {
   switch (screen.state) {
+    case "reports-data":
+    case "reports-empty":
+    case "reports-loading":
+    case "reports-error":
+      await page.getByRole("button", { name: "Gerar relatório" }).click();
+      if (screen.state === "reports-empty")
+        await expect(page.getByRole("status")).toContainText("Não existem entradas nem finalizações");
+      else if (screen.state === "reports-loading")
+        await expect(page.getByRole("status")).toContainText("Consultando os indicadores");
+      else if (screen.state === "reports-error")
+        await expect(page.getByRole("heading", { name: "Não foi possível gerar o relatório" })).toBeVisible();
+      else
+        await expect(page.getByRole("heading", { name: "Visão geral" })).toBeVisible();
+      break;
     case "details":
       await page.getByRole("link", { name: "Ver detalhes" }).first().click();
       await expect(page).toHaveURL("/recepcao/entradas/" + entryId);
@@ -177,6 +215,13 @@ async function prepareState(page: Page, screen: Screen) {
     case "prescribing":
     case "review":
     case "completed":
+    case "email-confirmation":
+    case "email-no-email":
+    case "email-unavailable":
+    case "email-queued":
+    case "email-processing":
+    case "email-accepted":
+    case "email-failed":
       await page
         .getByRole("button", { name: "Chamar próximo paciente" })
         .click();
@@ -222,6 +267,28 @@ async function prepareState(page: Page, screen: Screen) {
         }),
       ).toBeVisible();
       await expect(page.locator(".av-toast-stack .av-toast")).toHaveCount(0);
+      if (screen.state === "email-confirmation") {
+        const send = page.getByRole("button", { name: "Enviar prescrição por e-mail" });
+        await expect(send).toBeEnabled();
+        await send.click();
+        await expect(page.getByRole("dialog", { name: "Confirmar envio da prescrição" })).toBeVisible();
+      } else if (screen.state?.startsWith("email-")) {
+        const stateText: Record<string, string> = {
+          "email-no-email": "paciente sem e-mail cadastrado ou prescrição não elegível",
+          "email-unavailable": "O envio pelo Gmail não está habilitado no servidor.",
+          "email-queued": "Solicitação registrada, aguardando processamento",
+          "email-processing": "Preparando e enviando a prescrição",
+          "email-accepted": "E-mail aceito pelo Gmail; recebimento não confirmado",
+          "email-failed": "O envio apresentou uma falha",
+        };
+        if (screen.state === "email-no-email") {
+          await expect(page.getByText(stateText[screen.state])).toBeVisible();
+        } else {
+          await expect(page.locator("#prescription-email-help")).toContainText(
+            stateText[screen.state],
+          );
+        }
+      }
       break;
     default:
       break;
@@ -235,6 +302,16 @@ for (const screen of screens) {
     const fixtures = await installApiFixtures(
       page,
       screen.role || "RECEPCIONISTA",
+      {
+        emailState: screen.state === "email-confirmation"
+          ? "eligible"
+          : screen.state?.startsWith("email-")
+            ? screen.state.slice("email-".length) as VisualEmailState
+            : undefined,
+        reportsState: screen.state?.startsWith("reports-")
+          ? screen.state.slice("reports-".length) as VisualReportsState
+          : undefined,
+      },
     );
     if (screen.role) {
       await enterAs(page, screen.role);
@@ -244,6 +321,11 @@ for (const screen of screens) {
     }
     await expect(page.locator("h1:visible, h2:visible").first()).toBeVisible();
     await prepareState(page, screen);
+    await page
+      .getByRole("button", { name: "Fechar notificação" })
+      .evaluateAll((buttons) =>
+        buttons.forEach((button) => (button as HTMLButtonElement).click()),
+      );
     if (screen.id === "admin-medicos")
       await expect(page.locator(".clinic-record").first()).toContainText(
         "Dra. Helena Exemplo",

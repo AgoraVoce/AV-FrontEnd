@@ -1318,6 +1318,84 @@ test("acompanha os estados reais do envio sem permitir novo POST enquanto não f
   expect(unexpectedRequests).toEqual([]);
 });
 
+test("informa quando o paciente está sem e-mail ou o atendimento não é elegível", async ({ page }) => {
+  await login(page);
+  await page.route(`**/api/v1/entries/${entryId}`, (route) =>
+    route.fulfill({ json: entry("completed", persistedPrescription("Conduta sintética.")) }),
+  );
+  let posts = 0;
+  await page.route(`**/api/v1/entries/${entryId}/prescription-email`, (route) => {
+    if (route.request().method() === "POST") posts += 1;
+    return route.fulfill({ json: {
+      supported: true,
+      eligible: false,
+      reasonCode: "RECIPIENT_NOT_ELIGIBLE",
+      latestDelivery: null,
+    } });
+  });
+  await page.evaluate((path) => {
+    history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, `/medico/prescricoes/${entryId}`);
+  await expect(page.getByRole("button", { name: "Enviar prescrição por e-mail" })).toBeDisabled();
+  await expect(page.getByText(/paciente sem e-mail cadastrado ou prescrição não elegível/)).toBeVisible();
+  expect(posts).toBe(0);
+  expect(unexpectedRequests).toEqual([]);
+});
+
+test("permite nova solicitação apenas após o servidor autorizar retry de falha", async ({ page }) => {
+  await login(page);
+  await page.route(`**/api/v1/entries/${entryId}`, (route) =>
+    route.fulfill({ json: entry("completed", persistedPrescription("Conduta sintética.")) }),
+  );
+  let statusReads = 0;
+  let postCount = 0;
+  let retryKey = "";
+  await page.route(`**/api/v1/entries/${entryId}/prescription-email`, async (route) => {
+    if (route.request().method() === "POST") {
+      postCount += 1;
+      retryKey = route.request().headers()["idempotency-key"];
+      return route.fulfill({ status: 202, json: {
+        deliveryId: "f310bb1c-cc19-4b83-b8e1-883b5dded19a",
+        entryId,
+        status: "queued",
+        requestedAt: "2026-11-20T15:10:00.000Z",
+      } });
+    }
+    statusReads += 1;
+    const delivery = statusReads < 3
+      ? { deliveryId: "f010bb1c-cc19-4b83-b8e1-883b5dded19a", status: "failed" }
+      : { deliveryId: "f310bb1c-cc19-4b83-b8e1-883b5dded19a", status: "queued" };
+    return route.fulfill({ json: {
+      supported: true,
+      eligible: delivery.status === "failed",
+      reasonCode: null,
+      latestDelivery: {
+        ...delivery,
+        requestedAt: "2026-11-20T15:00:00.000Z",
+        updatedAt: "2026-11-20T15:00:00.000Z",
+        acceptedAt: null,
+        deliveredAt: null,
+        failureCode: delivery.status === "failed" ? "PROVIDER_ERROR" : null,
+      },
+    } });
+  });
+  await page.evaluate((path) => {
+    history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, `/medico/prescricoes/${entryId}`);
+  const send = page.getByRole("button", { name: "Enviar prescrição por e-mail" });
+  await expect(send).toBeEnabled();
+  await send.click();
+  await page.getByLabel(/Confirmo que o paciente consentiu/).check();
+  await page.getByRole("button", { name: "Confirmar e solicitar" }).click();
+  await expect(page.locator("#prescription-email-help")).toContainText("Solicitação registrada, aguardando processamento");
+  expect(statusReads).toBe(3);
+  expect(postCount).toBe(1);
+  expect(retryKey).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(unexpectedRequests).toEqual([]);
+});
+
 test("serializa autosaves e persiste a edição feita enquanto outra gravação está pendente", async ({
   page,
 }) => {

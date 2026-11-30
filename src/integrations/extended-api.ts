@@ -14,13 +14,14 @@ export type ClinicDashboard = {
   date: string; waiting: number; called: number; inProgress: number;
   completedToday: number; cancelledToday: number;
 };
+export type ClinicReportSeverity = "VERMELHO" | "AMARELO" | "VERDE";
 export type ClinicReports = {
   period: { dateFrom: string; dateTo: string; timezone: string };
   summary: {
     totalEntries: number; waiting: number; called: number; inProgress: number;
     completed: number; cancelled: number; averageWaitSeconds: number | null; measuredWaits: number;
   };
-  bySeverity: Array<{ severity: string; count: number }>;
+  bySeverity: Array<{ severity: ClinicReportSeverity; count: number }>;
   doctors: Array<{ doctorId: string; name: string; completed: number; averageAttendanceSeconds: number | null }>;
 };
 export type DoctorProfile = {
@@ -52,6 +53,36 @@ function items<T>(value: unknown): T[] {
   if (!Array.isArray(r.items)) throw new ApiError(502, "BAD_RESPONSE", "A API retornou uma lista inválida.");
   return r.items as T[];
 }
+function report(value: unknown): ClinicReports {
+  const raw = obj(value);
+  const period = obj(raw.period);
+  const summary = obj(raw.summary);
+  if (
+    typeof period.dateFrom !== "string" ||
+    typeof period.dateTo !== "string" ||
+    typeof period.timezone !== "string"
+  )
+    throw new ApiError(502, "BAD_RESPONSE", "O período do relatório retornou dados inválidos.");
+  const counts = ["totalEntries", "waiting", "called", "inProgress", "completed", "cancelled", "measuredWaits"];
+  if (counts.some((key) => !Number.isInteger(summary[key]) || Number(summary[key]) < 0) ||
+      !(summary.averageWaitSeconds === null || (typeof summary.averageWaitSeconds === "number" && Number.isFinite(summary.averageWaitSeconds) && summary.averageWaitSeconds >= 0)))
+    throw new ApiError(502, "BAD_RESPONSE", "O resumo do relatório retornou dados inválidos.");
+  if (!Array.isArray(raw.bySeverity) || !raw.bySeverity.every((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const row = item as Record<string, unknown>;
+    return ["VERMELHO", "AMARELO", "VERDE"].includes(String(row.severity)) && Number.isInteger(row.count) && Number(row.count) >= 0;
+  }))
+    throw new ApiError(502, "BAD_RESPONSE", "A distribuição por gravidade retornou dados inválidos.");
+  if (!Array.isArray(raw.doctors) || !raw.doctors.every((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const row = item as Record<string, unknown>;
+    return typeof row.doctorId === "string" && typeof row.name === "string" &&
+      Number.isInteger(row.completed) && Number(row.completed) >= 0 &&
+      (row.averageAttendanceSeconds === null || (typeof row.averageAttendanceSeconds === "number" && Number.isFinite(row.averageAttendanceSeconds) && row.averageAttendanceSeconds >= 0));
+  }))
+    throw new ApiError(502, "BAD_RESPONSE", "A produção por médico retornou dados inválidos.");
+  return raw as unknown as ClinicReports;
+}
 const encode = encodeURIComponent;
 export const extended = {
   doctorDashboard: (signal?: AbortSignal) =>
@@ -69,7 +100,7 @@ export const extended = {
   updateEmployee: (id: string, input: { name?: string; email?: string; role?: Employee["role"]; active?: boolean }) =>
     request("/employees/" + encode(id), "PATCH", input).then(v => obj(v) as unknown as Employee),
   reports: (from: string, to: string, signal?: AbortSignal) =>
-    request("/admin/reports?dateFrom=" + encode(from) + "&dateTo=" + encode(to), "GET", undefined, signal).then(v => obj(v) as unknown as ClinicReports),
+    request("/admin/reports?dateFrom=" + encode(from) + "&dateTo=" + encode(to), "GET", undefined, signal).then(report),
   doctor: (id: string, signal?: AbortSignal) =>
     request("/doctors/" + encode(id), "GET", undefined, signal).then(v => obj(v) as unknown as DoctorProfile),
   shifts: (id: string, signal?: AbortSignal) =>

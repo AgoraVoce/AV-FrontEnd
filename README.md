@@ -68,7 +68,7 @@ Após o ajuste, um cadastro fictício realizado pela própria interface na porta
 
 - Recepção: controle de senhas administrativas, histórico geral de entradas, histórico por paciente, edição de contato e PDF das prescrições concluídas.
 - Médico: dashboard do servidor, restauração do atendimento ativo, histórico paginado e download de prescrição.
-- Administração: listagem, cadastro completo e edição de médicos com CRM/UF, telefone, especialidade e sala padrão; busca por nome/CRM e filtros; salas cadastradas e plantões com reserva de sala, edição e cancelamento.
+- Administração: relatórios operacionais via `GET /admin/reports` para resumo por período, gravidade e produção/duração média por médico; gestão de médicos, salas e plantões. Indicadores ausentes no contrato atual estão documentados em [relatórios operacionais](docs/relatorios-operacionais.md).
 - Público: painel de chamadas das últimas 24 horas com atualização periódica, sem dados pessoais.
 - Acesso: solicitação de recuperação por e-mail e redefinição por token de uso único.
 - Não usar os módulos `tickets` e `queues` como se fossem a mesma fila; o painel público exibe chamadas clínicas, não as senhas administrativas.
@@ -80,7 +80,8 @@ Após o ajuste, um cadastro fictício realizado pela própria interface na porta
 - O backend disponibiliza `GET /public/calls` (sem identificação de pacientes), recuperação por link/token via `/auth/password-reset/*` e relatório administrativo `GET /admin/reports`. A recuperação só envia links se o backend possuir provedor de e-mail configurado.
 - O módulo `/tickets` é uma fila administrativa independente da fila clínica `/queues`; os estados não podem ser confundidos.
 - Gestão médica integrada ao AV-Backend `9a8725b`: `GET/POST /admin/doctors`, `PATCH /doctors/:id`, `GET/POST/PATCH /rooms` e `GET /admin/shifts`. Plantões enviam `roomId`. Consulte [o checklist, os contratos e a validação local real](docs/gestao-medicos-validacao.md). No ambiente publicado, confirmar deploy e migration `20261030010000_doctor_profiles_rooms`.
-- **Semana 08:** o frontend integra GET/PUT/DELETE de draft versionado, sintomas estruturados do detalhe, finalização com `If-Match` e capacidade/solicitação/status do envio de e-mail. Consulte [handoff de implementação e homologação](docs/semana-08-prescricao-frontend.md). A presença das rotas no `main` do backend não comprova deploy nem migrations no ambiente usado; confirme antes de homologar.
+- **Prescrição por e-mail:** a prévia consulta capacidade/status e solicita envio com consentimento e `Idempotency-Key`; o envio assíncrono não afirma entrega com base em HTTP 202. Consulte [handoff de implementação e homologação](docs/semana-08-prescricao-frontend.md).
+- **Relatórios:** contrato e lacunas entre os indicadores pedidos e o DTO atual estão em [relatórios operacionais](docs/relatorios-operacionais.md). A presença das rotas no `main` do backend não comprova deploy nem migrations no ambiente usado; confirme antes de homologar.
 - O histórico do backend contém credenciais antigas que precisam ser rotacionadas conforme aviso da PR #3.
 
 ## Testes
