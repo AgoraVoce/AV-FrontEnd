@@ -60,6 +60,7 @@ async function backend(page: Page, role: "ADMIN" | "MEDICO" | "RECEPCIONISTA" | 
     if (path === "/doctors/" + doctorId + "/shifts" && method === "GET") return reply(pageOf([shift], 1, 100));
     if (path === "/doctors/" + doctorId + "/shifts" && method === "POST") return reply({ ...shift, ...body }, 201);
     if (path === "/doctors/" + doctorId + "/shifts/" + shiftId && method === "PATCH") return reply({ ...shift, ...body });
+    if (path === "/doctors/me/shifts") return reply({ error: { code: "VALIDATION_ERROR", message: "Invalid doctor ID" } }, 400);
     if (path === "/doctors/me/active") return reply(null);
     if (path === "/queues/me" || path === "/queues/waiting") return reply({ items: [] });
     if (path === "/doctors/me/entries" || path === "/entries" || path === "/patients/" + patientId + "/entries")
@@ -175,4 +176,50 @@ test("recuperação por token funciona sem autenticação e confirma nova senha"
   await expect(page.getByText(/Senha atualizada/)).toBeVisible();
   expect(state.requests.some(r => r.path === "/auth/password-reset/request")).toBe(true);
   expect(state.requests.some(r => r.path === "/auth/password-reset/confirm")).toBe(true);
+});
+
+test("portal médico oculta perfil e renderiza seus plantões pela rota publicada", async ({ page }) => {
+  const state = await backend(page, "MEDICO");
+  await expect(page.getByRole("link", { name: "Meu perfil e consultório" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Meus plantões" }).click();
+  await expect(page).toHaveURL("/medico/plantoes");
+  await expect(page.getByRole("heading", { name: "Meus plantões" })).toBeVisible();
+  await expect(page.getByLabel("Visualização")).toHaveValue("list");
+  await expect(page.locator(".clinic-slot")).toHaveCount(1);
+  await expect(page.locator(".clinic-slot")).toContainText("Agendado");
+  await expect(page.locator(".clinic-slot")).toContainText("02");
+  await expect(page.getByRole("button", { name: "Novo plantão" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancelar plantão" })).toHaveCount(0);
+  expect(state.requests.some(r => r.path === "/doctors/" + doctorId + "/shifts")).toBe(true);
+  expect(state.requests.some(r => r.path === "/doctors/" + userId + "/shifts")).toBe(false);
+  expect(state.requests.some(r => r.path === "/admin/shifts")).toBe(false);
+  await page.getByLabel("Visualização").selectOption("week");
+  await page.getByLabel("Semana de").fill("2026-11-01");
+  await expect(page.locator(".clinic-slot")).toHaveCount(1);
+  await page.getByLabel("Semana de").fill("2026-11-10");
+  await expect(page.getByText("Você não possui plantões nesta semana.")).toBeVisible();
+  await page.evaluate(() => { history.pushState({}, "", "/medico/perfil"); dispatchEvent(new PopStateEvent("popstate")); });
+  await expect(page).toHaveURL("/medico");
+  expect(state.requests.some(r => r.path === "/doctors/me/profile")).toBe(false);
+});
+
+test("plantões sem histórico médico mostram orientação sem consultar outro vínculo", async ({ page }) => {
+  const state = await backend(page, "MEDICO");
+  await page.route("**/doctors/me/entries?*", route =>
+    route.fulfill({ status: 200, json: pageOf([], 1, 1) }),
+  );
+  await page.getByRole("link", { name: "Meus plantões" }).click();
+  await expect(page.getByRole("alert")).toContainText("Não foi possível identificar seu vínculo médico");
+  await expect(page.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
+  expect(state.requests.some(r => /^\/doctors\/(?!me\/)[^/]+\/shifts$/.test(r.path))).toBe(false);
+});
+
+test("plantões por sessão funcionam mesmo sem histórico quando a API oferece a rota", async ({ page }) => {
+  const state = await backend(page, "MEDICO");
+  await page.route("**/doctors/me/shifts", route =>
+    route.fulfill({ status: 200, json: { items: [shift] } }),
+  );
+  await page.getByRole("link", { name: "Meus plantões" }).click();
+  await expect(page.locator(".clinic-slot")).toHaveCount(1);
+  expect(state.requests.some(r => r.path === "/doctors/me/entries")).toBe(false);
 });

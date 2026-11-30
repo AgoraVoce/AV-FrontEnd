@@ -2,7 +2,6 @@ import { AdminDashboard } from "./integrations/AdminDashboard";
 import { SpecialtiesPage } from "./features/specialties/Page";
 import { DoctorsPage } from "./features/doctors/Page";
 import { RoomsPage } from "./features/rooms/Page";
-import { OwnProfilePage } from "./features/doctors/Page";
 import { ShiftsPage } from "./features/shifts/Page";
 import { Navigate, Route, Routes, Link, useLocation } from "react-router-dom";
 import { useState } from "react";
@@ -279,7 +278,7 @@ export default function App() {
               path="/medico/perfil"
               element={
                 <ProtectedArea role="MEDICO">
-                  <OwnProfilePage />
+                  <Navigate to="/medico" replace />
                 </ProtectedArea>
               }
             />

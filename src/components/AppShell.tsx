@@ -356,11 +356,6 @@ export function AppShell({
                     ]
                   : [
                       {
-                        to: "/medico/perfil",
-                        label: "Meu perfil e consultório",
-                        icon: User,
-                      },
-                      {
                         to: "/medico/plantoes",
                         label: "Meus plantões",
                         icon: ListChecks,
