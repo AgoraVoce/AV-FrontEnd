@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { ApiError } from "./client";
 import { AppShell } from "../components/AppShell";
 import { usePageTitle } from "../components/usePageTitle";
 import { useToast } from "../components/useToast";
@@ -427,49 +428,82 @@ const n = (value: number | null | undefined) =>
   value == null ? "—" : new Intl.NumberFormat("pt-BR").format(value);
 const minutes = (seconds: number | null | undefined) =>
   seconds == null
-    ? "Sem amostras"
+    ? "Sem amostras válidas"
     : (seconds / 60).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) +
       " min";
+const reportDate = (value: string) => {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("pt-BR");
+};
+const reportErrorText = (cause: unknown) => {
+  if (cause instanceof ApiError && cause.status === 401)
+    return "Sua sessão expirou. Entre novamente para consultar o relatório.";
+  if (cause instanceof ApiError && cause.status === 403)
+    return "Seu perfil não tem permissão para consultar relatórios.";
+  return errorText(cause);
+};
 export function ReportsPage() {
   usePageTitle("Relatórios operacionais");
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
-  const [applied, setApplied] = useState<{ from: string; to: string } | null>(
-    null,
-  );
+  const [applied, setApplied] = useState<{ from: string; to: string } | null>(null);
   const [data, setData] = useState<ClinicReports | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [dateError, setDateError] = useState("");
+
   useEffect(() => {
     if (!applied) return;
-    const ctrl = new AbortController();
+    const controller = new AbortController();
     void extended
-      .reports(applied.from, applied.to, ctrl.signal)
-      .then((r) => {
-        if (!ctrl.signal.aborted) {
-          setData(r);
-          setError("");
-        }
+      .reports(applied.from, applied.to, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setData(result);
+        setError("");
       })
-      .catch((e) => {
-        if (!ctrl.signal.aborted) setError(errorText(e));
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setError(reportErrorText(cause));
       })
       .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => ctrl.abort();
+    return () => controller.abort();
   }, [applied]);
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!from || !to || from > to) {
-      setError("Escolha um período válido.");
+      setDateError("A data final deve ser igual ou posterior à inicial.");
       return;
     }
+    const durationDays =
+      (Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) /
+      86_400_000;
+    if (durationDays > 366) {
+      setDateError("O período não pode ultrapassar 367 dias.");
+      return;
+    }
+    setDateError("");
     setLoading(true);
     setError("");
     setData(null);
     setApplied({ from, to });
   };
+
+  const retry = () => {
+    if (!applied || loading) return;
+    setLoading(true);
+    setError("");
+    setData(null);
+    setApplied({ ...applied });
+  };
+
+  const empty = Boolean(
+    data && data.summary.totalEntries === 0 &&
+    !data.doctors.some((doctor) => doctor.completed > 0),
+  );
+
   return (
     <AppShell>
       <div className="local-page operational-page">
@@ -483,132 +517,150 @@ export function ReportsPage() {
             Voltar ao painel
           </Link>
         </header>
-        <section className="local-form">
-          <form className="local-fields" onSubmit={submit}>
+
+        <section className="local-form" aria-label="Filtros do relatório">
+          <form className="local-fields" onSubmit={submit} noValidate>
             <label>
-              De
+              Data inicial
               <input
                 type="date"
                 required
                 value={from}
-                onChange={(e) => setFrom(e.target.value)}
+                aria-invalid={Boolean(dateError)}
+                aria-describedby={dateError ? "report-date-error" : undefined}
+                onChange={(event) => setFrom(event.target.value)}
               />
             </label>
             <label>
-              Até
+              Data final
               <input
                 type="date"
                 required
                 min={from}
                 value={to}
-                onChange={(e) => setTo(e.target.value)}
+                aria-invalid={Boolean(dateError)}
+                aria-describedby={dateError ? "report-date-error" : undefined}
+                onChange={(event) => setTo(event.target.value)}
               />
             </label>
             <div className="local-actions">
-              <button
-                className="local-primary"
-                disabled={loading}
-                type="submit"
-              >
-                {loading ? "Consultando…" : "Gerar relatório"}
+              <button className="local-primary" disabled={loading} type="submit">
+                {loading ? "Consultando…" : data ? "Atualizar relatório" : "Gerar relatório"}
               </button>
             </div>
           </form>
         </section>
-        {error && (
-          <p className="local-message is-error" role="alert">
-            {error}
+
+        {dateError && (
+          <p id="report-date-error" className="local-message is-error" role="alert">
+            {dateError}
           </p>
         )}
+        {error && (
+          <section className="local-form" aria-labelledby="report-error-title">
+            <h2 id="report-error-title">Não foi possível gerar o relatório</h2>
+            <p role="alert">{error}</p>
+            {applied && (
+              <button type="button" className="local-secondary-button" disabled={loading} onClick={retry}>
+                Tentar novamente
+              </button>
+            )}
+          </section>
+        )}
         {loading && (
-          <p className="local-note" role="status">
-            Calculando indicadores…
+          <p className="local-note" role="status" aria-live="polite">
+            Consultando os indicadores do período…
           </p>
         )}
         {!loading && !data && !error && (
-          <p className="local-note">
-            Selecione um período para consultar os dados.
-          </p>
+          <p className="local-note">Selecione um período para consultar os dados.</p>
         )}
+
         {data && !error && (
           <>
-            <section className="local-form">
-              <h2>Visão geral</h2>
-              <div className="operational-summary">
+            <p className="local-note" aria-live="polite">
+              Período consultado: <strong>{reportDate(data.period.dateFrom)} a {reportDate(data.period.dateTo)}</strong>
+              {" · Fuso horário: "}{data.period.timezone}
+            </p>
+            {empty && (
+              <p className="local-message" role="status">
+                Não existem entradas nem finalizações registradas para este período.
+              </p>
+            )}
+            <section className="local-form" aria-labelledby="report-summary-title">
+              <h2 id="report-summary-title">Visão geral</h2>
+              <div className="operational-summary operational-report-summary">
                 {[
-                  ["Entradas", data.summary.totalEntries],
-                  ["Finalizados", data.summary.completed],
-                  ["Desistências", data.summary.cancelled],
-                  ["Aguardando", data.summary.waiting],
-                ].map(([label, value]) => (
+                  { label: "Entradas", value: data.summary.totalEntries, note: "Por data de entrada" },
+                  { label: "Atendimentos finalizados", value: data.summary.completed, note: "Na coorte de entradas do período" },
+                  { label: "Entradas canceladas", value: data.summary.cancelled, note: "Status retornado pelo servidor" },
+                ].map(({ label, value, note }) => (
                   <div className="operational-kpi" key={label}>
                     <span>{label}</span>
-                    <strong>{n(Number(value))}</strong>
+                    <strong>{n(value)}</strong>
+                    <small>{note}</small>
                   </div>
                 ))}
               </div>
-              <p>
-                Espera média até início:{" "}
-                <strong>{minutes(data.summary.averageWaitSeconds)}</strong> (
-                {n(data.summary.measuredWaits)} amostras)
+              <div className="operational-report-metrics">
+                <p>Espera média até o início do atendimento: <strong>{minutes(data.summary.averageWaitSeconds)}</strong></p>
+                <p>Amostras válidas de espera: <strong>{n(data.summary.measuredWaits)}</strong></p>
+                <p>Entradas aguardando: <strong>{n(data.summary.waiting)}</strong></p>
+                <p>Entradas chamadas: <strong>{n(data.summary.called)}</strong></p>
+                <p>Em atendimento: <strong>{n(data.summary.inProgress)}</strong></p>
+              </div>
+              <p className="local-note">
+                A espera considera as entradas com horário de início disponível. O resumo usa a data de entrada; a produção médica usa a data de finalização.
               </p>
             </section>
-            <section className="local-form">
-              <h2>Gravidade registrada</h2>
+
+            <section className="local-form" aria-labelledby="report-severity-title">
+              <h2 id="report-severity-title">Entradas por gravidade</h2>
               {data.bySeverity.length ? (
-                <div className="local-table-wrap">
-                  <table className="local-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Gravidade</th>
-                        <th scope="col">Entradas</th>
-                      </tr>
-                    </thead>
+                <div className="local-table-wrap operational-report-table-wrap">
+                  <table className="local-table operational-report-table operational-report-table--severity">
+                    <caption className="sr-only">Contagem de entradas por gravidade</caption>
+                    <thead><tr><th scope="col">Gravidade</th><th scope="col">Entradas</th></tr></thead>
                     <tbody>
-                      {data.bySeverity.map((x) => (
-                        <tr key={x.severity}>
-                          <td>{x.severity}</td>
-                          <td>{n(x.count)}</td>
+                      {data.bySeverity.map((item) => (
+                        <tr key={item.severity}>
+                          <td><strong>{item.severity}</strong></td>
+                          <td>{n(item.count)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               ) : (
-                <p>Nenhuma entrada neste período.</p>
+                <p>Nenhuma distribuição por gravidade foi retornada para este período.</p>
               )}
             </section>
-            <section className="local-form">
-              <h2>Produção por médico</h2>
+
+            <section className="local-form" aria-labelledby="report-doctors-title">
+              <h2 id="report-doctors-title">Produção por médico</h2>
               {data.doctors.length ? (
-                <div className="local-table-wrap">
-                  <table className="local-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Médico</th>
-                        <th scope="col">Finalizados</th>
-                        <th scope="col">Tempo médio de atendimento</th>
-                      </tr>
-                    </thead>
+                <div className="local-table-wrap operational-report-table-wrap">
+                  <table className="local-table operational-report-table operational-report-table--doctors">
+                    <caption className="sr-only">Atendimentos finalizados e tempo médio de atendimento por médico</caption>
+                    <thead><tr><th scope="col">Médico</th><th scope="col" aria-label="Atendimentos finalizados por médico">Qtd.</th><th scope="col">Tempo médio</th></tr></thead>
                     <tbody>
-                      {data.doctors.map((x) => (
-                        <tr key={x.doctorId}>
-                          <td>{x.name}</td>
-                          <td>{n(x.completed)}</td>
-                          <td>{minutes(x.averageAttendanceSeconds)}</td>
+                      {data.doctors.map((doctor) => (
+                        <tr key={doctor.doctorId}>
+                          <td>{doctor.name}</td>
+                          <td>{n(doctor.completed)}</td>
+                          <td>{minutes(doctor.averageAttendanceSeconds)}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               ) : (
-                <p>Nenhum atendimento finalizado neste período.</p>
+                <p>Nenhum atendimento finalizado por médico foi retornado para este período.</p>
               )}
             </section>
+
             <p className="local-note">
-              A coorte do resumo considera entradas no período; a produção por
-              médico considera finalizações no período. Médias ignoram registros
-              sem os horários necessários.
+              Médias ignoram registros sem os horários necessários. A API atual não retorna série diária, distribuição por faixa horária, espera média por gravidade nem tempo médio geral de atendimento. A duração média é fornecida separadamente por médico e não foi agregada no navegador.
             </p>
           </>
         )}

@@ -48,11 +48,11 @@ Testes da interface usam interceptação explícita, fixtures sintéticas e bloq
 Resultados executados nesta branch:
 
 - `npm test -- --workers=1`: 134 testes passaram.
-- `npm run test:local-api -- --workers=1`: 106 testes passaram usando mocks explícitos da API. Depois, `npm run test:local-api -- --workers=1 e2e-local/prescription-week8.spec.ts`: 45/45 testes focados da Semana 08 passaram, incluindo o cenário de timeout do POST Gmail.
+- `npm run test:local-api -- --workers=1`: 116 testes passaram usando interceptações explícitas da API. `npm run test:local-api -- --workers=1 e2e-local/prescription-week8.spec.ts`: 47 testes focados da Semana 08 passaram, incluindo o cenário de timeout do POST Gmail.
 - `npm run test:visual:demo -- --workers=1`: 29 passaram e 1 cenário de TV em viewport móvel foi ignorado conforme previsto.
-- `npm run test:visual:api -- --workers=1`: 60 verificações passaram; as telas de atendimento, revisão e prescrição não tiveram overflow externo nem erros de página em desktop/mobile.
-- `npm run lint`, `npm run build`, `npm run tokens:check`, `npm run design:lint` e a verificação Prettier dos arquivos alterados passaram. Design lint reportou zero erros, zero avisos e uma nota informativa.
-- `npm run visual:report`: 89 capturas geradas, com 9 alertas de rolagem horizontal interna em módulos do modo demo e na fila de recepção API mobile. A rolagem da recepção API é intencional para a tabela; os fluxos clínicos desta entrega tiveram overflow externo igual a zero. Esses avisos não foram tratados como falhas de renderização nem alterados fora do escopo.
+- `npm run test:visual:api -- --workers=1`: 82 verificações passaram; as telas de atendimento, revisão, prescrição, estados de envio e relatórios não tiveram overflow externo nem erros de página em desktop/mobile.
+- `npm run lint`, `npm run build`, `npm run tokens:check` e `npm run design:lint` passaram. Design lint reportou zero erros, zero avisos e uma nota informativa. O `format:check` repo-wide reportou 69 arquivos sem o formato Prettier, incluindo arquivos fora do escopo; os novos documentos e a nova suíte de relatórios passam na verificação Prettier isolada. Não reformatamos a base inteira.
+- `npm run visual:report`: 111 capturas geradas, com 9 alertas de rolagem horizontal interna em módulos responsivos de outras telas administrativas e de recepção. As telas de prescrição e relatórios desta entrega tiveram overflow externo e rolagem interna indevida iguais a zero. Esses avisos restantes pertencem a tabelas/abas com rolagem local intencional e não foram alterados fora do escopo.
 
 As suítes usaram Chromium e dados sintéticos. A suíte visual de demonstração passou com 29 testes e ignorou um cenário de TV móvel conforme previsto. Os testes de tela imprimiram overflow externo de 0 px; rolagens internas observadas em tabelas e painéis responsivos são locais aos componentes. Durante a suíte geral, o proxy de autenticação demo registrou avisos não fatais de `ECONNREFUSED 127.0.0.1:3001` para `/auth/me`; os testes terminaram com sucesso. Estes testes não homologam deployment, migration, worker, OAuth/Gmail nem impressão física.
 
@@ -63,3 +63,11 @@ As suítes usaram Chromium e dados sintéticos. A suíte visual de demonstraçã
 3. Garantir que `prescription-email:worker` execute sob supervisão contínua e homologar a fila com destinatário de teste autorizado e dados sintéticos. Esta revisão não iniciou o worker nem enviou e-mail.
 4. `accepted` confirma resposta positiva do Gmail API, não recebimento pelo paciente. O frontend não afirma entrega sem estado do servidor que a confirme.
 5. Conferir os checks e artefatos visuais do GitHub Actions depois de abrir o PR; impressão física depende do navegador/dispositivo.
+
+## Revisão do contrato atual (30/11/2026)
+
+A issue #51 permanece aberta. Na revisão de `AV-Backend/main` (`9cb83f504b1e16d1460907e4436958dcdba4586e`), o fluxo disponível continua sendo `GET`/`POST /api/v1/entries/{id}/prescription-email`. O GET fornece `supported`, `eligible`, `reasonCode` e o estado mais recente; o POST exige `Idempotency-Key`, `X-Patient-Consent: confirmed` e `{}`, retornando `202` quando a solicitação entra no fluxo. O contrato não expõe um endpoint específico de retry: o front-end libera uma nova solicitação somente após consultar o GET e receber elegibilidade após `failed`, usando uma chave idempotente nova para a tentativa reconciliada.
+
+O POST continua descrito no OpenAPI como desativado até homologação. A API real, worker, provedor de e-mail, OAuth e migrations não foram homologados nesta tarefa. O fluxo validado por Playwright usa interceptações sintéticas; não envia e-mails. `accepted` significa aceite pelo provedor reportado pelo servidor, e não confirmação de recebimento na caixa postal. O endereço do paciente nunca é lido ou escolhido no navegador.
+
+Nesta revisão, `npm test -- --workers=1` passou com 134 testes, `npm run test:local-api -- --workers=1` passou com 116 testes e `npm run test:visual:api -- --workers=1` passou com 82 capturas/verificações desktop e mobile. A validação cobre estados com interceptações controladas; não equivale a homologação do envio pelo provedor.

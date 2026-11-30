@@ -10,6 +10,10 @@ export const patientId = "77777777-7777-4777-8777-777777777777";
 export const doctorId = "66666666-6666-4666-8666-666666666666";
 const secondEntryId = "88888888-8888-4888-8888-888888888889";
 
+export type VisualEmailState = "unavailable" | "no-email" | "eligible" | "queued" | "processing" | "accepted" | "failed";
+export type VisualReportsState = "data" | "empty" | "loading" | "error";
+type VisualOptions = { emailState?: VisualEmailState; reportsState?: VisualReportsState };
+
 const NOW = "2026-10-19T15:00:00.000Z";
 const doctor = {
   id: doctorId,
@@ -26,7 +30,7 @@ const doctor = {
   },
 };
 
-export async function installApiFixtures(page: Page, role: VisualRole) {
+export async function installApiFixtures(page: Page, role: VisualRole, options: VisualOptions = {}) {
   let entryStatus: "waiting" | "called" | "in_progress" | "completed" =
     "waiting";
   let prescriptionDraft: {
@@ -341,11 +345,23 @@ export async function installApiFixtures(page: Page, role: VisualRole) {
       path === "/entries/" + entryId + "/prescription-email" &&
       method === "GET"
     ) {
+      const state = options.emailState || "unavailable";
+      if (state === "no-email") return json({ supported: true, eligible: false, reasonCode: "RECIPIENT_NOT_ELIGIBLE", latestDelivery: null });
+      if (state === "unavailable") return json({ supported: false, eligible: false, reasonCode: "SERVICE_UNAVAILABLE", latestDelivery: null });
+      if (state === "eligible") return json({ supported: true, eligible: true, reasonCode: null, latestDelivery: null });
       return json({
-        supported: false,
-        eligible: false,
-        reasonCode: "SERVICE_UNAVAILABLE",
-        latestDelivery: null,
+        supported: true,
+        eligible: state === "failed",
+        reasonCode: null,
+        latestDelivery: {
+          deliveryId: "99999999-9999-4999-8999-999999999991",
+          status: state,
+          requestedAt: "2026-10-19T15:20:00.000Z",
+          updatedAt: "2026-10-19T15:25:00.000Z",
+          acceptedAt: state === "accepted" ? "2026-10-19T15:25:00.000Z" : null,
+          deliveredAt: null,
+          failureCode: state === "failed" ? "PROVIDER_ERROR" : null,
+        },
       });
     }
     if (path === "/public/calls" && method === "GET") {
@@ -403,6 +419,19 @@ export async function installApiFixtures(page: Page, role: VisualRole) {
     if (path.startsWith("/employees/") && method === "PATCH")
       return json({ ...user, ...route.request().postDataJSON() });
     if (path === "/admin/reports" && method === "GET") {
+      if (options.reportsState === "loading") {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+      if (options.reportsState === "error") {
+        return json({ error: { code: "SERVICE_UNAVAILABLE", message: "Unavailable" } }, 503);
+      }
+      if (options.reportsState === "empty") {
+        return json({
+          period: { dateFrom: url.searchParams.get("dateFrom"), dateTo: url.searchParams.get("dateTo"), timezone: "America/Sao_Paulo" },
+          summary: { totalEntries: 0, waiting: 0, called: 0, inProgress: 0, completed: 0, cancelled: 0, averageWaitSeconds: null, measuredWaits: 0 },
+          bySeverity: [], doctors: [],
+        });
+      }
       return json({
         period: {
           dateFrom: url.searchParams.get("dateFrom"),

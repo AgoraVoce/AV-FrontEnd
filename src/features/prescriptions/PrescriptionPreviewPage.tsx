@@ -731,7 +731,7 @@ export function PrescriptionPreviewPage() {
                   {emailCapability.reasonCode === "SERVICE_UNAVAILABLE"
                     ? "serviço indisponível"
                     : emailCapability.reasonCode === "RECIPIENT_NOT_ELIGIBLE"
-                      ? "destinatário não elegível"
+                      ? "paciente sem e-mail cadastrado ou prescrição não elegível"
                       : "indisponível"}
                   .
                 </p>
